@@ -204,10 +204,28 @@ $("copyall").onclick=e=>copy(e.currentTarget,rows().map(r=>r.map(x=>x.replace(/[
 $("csv").onclick=async()=>{try{await dl.save({filename:L[rid].title.replace(/[\\/:*?"<>|]/g," ")+" 학생 특성.csv",data:"\ufeff"+rows().map(r=>r.map(x=>'"'+x.replace(/"/g,'""')+'"').join(",")).join("\r\n")})}catch{}};
 
 /* 명렬 편집 */
+/* 표를 붙여 넣으면 칸마다 줄이 나뉘기도 하므로 한 학생을 한 줄로 합친다 */
+const isNum=x=>/^\d+[.번]?$/.test(x),HEAD=/^(학번또는번호|학번\/번호|학번|번호|이름|성명|연번|순번|성별|비고)+$/,SEX=/^(남|여|남자|여자|남학생|여학생)$/;
+function norm(text){
+  const a=text.split(/\r?\n/).map(x=>x.replace(/[\u00a0\u3000]/g," ").trim()).filter(x=>x&&!HEAD.test(x.replace(/\s/g,""))&&!SEX.test(x));
+  if(!a.some(isNum))return a.join("\n");
+  const h=a.length/2;
+  if(h>1&&a.every((x,i)=>isNum(x)===(i<h)))return a.slice(0,h).map((x,i)=>x+"\t"+a[h+i]).join("\n");
+  const out=[];
+  if(!/\d/.test(a[0])&&a.every((x,i)=>isNum(x)===(i%2===1))&&a.length%2===0){for(let i=0;i<a.length;i+=2)out.push(a[i+1]+"\t"+a[i]);return out.join("\n")}
+  let b=[];const flush=()=>{if(b.length)out.push(b.join("\t"));b=[]};
+  for(const x of a){
+    if(isNum(x)){if(b.length&&b[b.length-1].length===x.length)flush();b.push(x)}
+    else if(/\d/.test(x)){flush();out.push(x)}
+    else{b.push(x);flush()}
+  }
+  flush();return out.join("\n");
+}
 function parse(text){
+  text=norm(text);
   const out=[];
   for(const line of text.split(/\r?\n/)){
-    const p=line.trim().split(/[\t, ]+/).filter(Boolean);
+    let p=line.trim().split(/[\t, ]+/).filter(Boolean);{const q=p.filter(x=>!SEX.test(x));if(q.some(x=>!isNum(x)))p=q}
     if(!p.length||/^(학번|번호|학번\/번호|이름|성명|연번)$/.test(p[0]))continue;
     const n=p.filter(x=>!/^\d+[.번]?$/.test(x)).join(" "),d=p.filter(x=>/^\d+[.번]?$/.test(x)).map(x=>x.replace(/\D/g,"")).sort((a,b)=>b.length-a.length)[0];
     if(!n)return{err:`이름이 없는 줄이 있습니다: ${line.trim()}`};
@@ -247,6 +265,18 @@ async function wipe(list){for(const o of list){clearTimeout(timer[o.k]);dirty[o.
   const d=JSON.parse(localStorage.getItem(KEY)||"{}");for(const o of list)delete d[o.k];localStorage.setItem(KEY,JSON.stringify(d))}
 const storeL=()=>localStorage.setItem(KEY+"-r",JSON.stringify(L));
 $("edit").onclick=()=>open(rid);$("add").onclick=$("add2").onclick=()=>open(null);
+$("names").onpaste=e=>{
+  const c=e.clipboardData;if(!c)return;
+  let t=c.getData("text/plain");const h=c.getData("text/html");
+  if(/<tr/i.test(h)){
+    const rows=[...new DOMParser().parseFromString(h,"text/html").querySelectorAll("tr")].filter(r=>!r.querySelector("tr")).map(r=>[...r.cells].map(x=>x.textContent.replace(/\s+/g," ").trim()).filter(Boolean).join("\t")).filter(Boolean);
+    if(rows.length)t=rows.join("\n");
+  }
+  t=norm(t);if(!t)return;
+  e.preventDefault();const x=$("names"),v=x.value,i=x.selectionStart,j=x.selectionEnd;
+  const pre=i&&v[i-1]!=="\n"&&t.includes("\n")?"\n":"";
+  x.setRangeText(pre+t+(j<v.length&&v[j]!=="\n"&&t.includes("\n")?"\n":""),i,j,"end");preview();
+};
 $("cancel").onclick=()=>$("dlg").close();
 $("names").oninput=$("keep").onchange=preview;
 $("form").onsubmit=async e=>{
